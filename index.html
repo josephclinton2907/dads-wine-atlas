@@ -1,0 +1,410 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Dad's Wine Atlas Deluxe</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<style>
+:root { --bg:#08070a; --panel:rgba(18,14,18,.90); --gold:#d8b56d; --wine:#7a1530; --text:#f5eee7; --muted:#b9aba3; }
+html, body, #map { height:100%; margin:0; background:var(--bg); font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+#map { filter:saturate(.78) brightness(.82); }
+.sidebar { position:absolute; z-index:1000; left:18px; top:18px; width:370px; max-height:calc(100vh - 36px); overflow:auto; color:var(--text); background:var(--panel); border:1px solid rgba(216,181,109,.35); border-radius:20px; box-shadow:0 18px 50px rgba(0,0,0,.5); backdrop-filter:blur(12px); }
+.header { padding:20px 20px 14px; border-bottom:1px solid rgba(255,255,255,.08); background:linear-gradient(135deg, rgba(122,21,48,.35), rgba(216,181,109,.08)); }
+.eyebrow { color:var(--gold); text-transform:uppercase; letter-spacing:.16em; font-size:11px; }
+h1 { margin:5px 0 2px; font-family: Georgia, 'Times New Roman', serif; font-size:31px; line-height:1.05; }
+.subtitle { color:var(--muted); font-size:13px; }
+.content { padding:16px 20px 20px; }
+.stats { display:grid; grid-template-columns:repeat(2,1fr); gap:10px; margin-bottom:14px; }
+.stat { background:rgba(255,255,255,.06); border:1px solid rgba(255,255,255,.08); border-radius:14px; padding:10px; }
+.stat .num { font-size:22px; color:var(--gold); font-weight:700; }
+.stat .label { font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.08em; }
+label { display:block; color:var(--muted); font-size:12px; margin:10px 0 5px; }
+select, input { box-sizing:border-box; width:100%; padding:9px 10px; border-radius:10px; border:1px solid rgba(255,255,255,.16); background:rgba(0,0,0,.35); color:var(--text); outline:none; }
+.row { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.buttons { display:flex; gap:8px; flex-wrap:wrap; margin:14px 0; }
+button { cursor:pointer; border:1px solid rgba(216,181,109,.45); color:var(--text); background:rgba(122,21,48,.65); padding:9px 11px; border-radius:999px; font-weight:650; }
+button.secondary { background:rgba(255,255,255,.07); }
+.note { font-size:12px; color:var(--muted); line-height:1.35; margin-top:9px; }
+.list { margin-top:12px; max-height:210px; overflow:auto; border-top:1px solid rgba(255,255,255,.08); padding-top:10px; }
+.item { padding:9px 2px; border-bottom:1px solid rgba(255,255,255,.06); font-size:13px; cursor:pointer; }
+.item:hover { color:var(--gold); }
+.leaflet-popup-content-wrapper { background:#171116; color:#f5eee7; border:1px solid rgba(216,181,109,.45); border-radius:14px; }
+.leaflet-popup-tip { background:#171116; }
+.popup-title { font-family:Georgia, serif; font-size:18px; color:#f7d58b; margin-bottom:6px; }
+.popup-meta { line-height:1.55; font-size:13px; }
+.popup-btn { margin-top:8px; padding:7px 10px; border-radius:999px; background:#7a1530; color:white; border:1px solid #d8b56d; }
+.dotIcon { width:18px; height:18px; border-radius:50%; background:radial-gradient(circle at 35% 35%, #f3c57a 0 18%, #9e1f43 22% 62%, #380812 63% 100%); border:2px solid rgba(255,236,180,.9); box-shadow:0 0 0 2px rgba(122,21,48,.30),0 5px 12px rgba(0,0,0,.55); }
+.locationPulse { width:24px; height:24px; border-radius:50%; border:2px solid rgba(216,181,109,.75); background:rgba(216,181,109,.15); }
+@media (max-width:800px) { .sidebar{width:calc(100vw - 36px)} }
+</style>
+
+<style>
+/* v4 cleanup */
+.total-value, .collection-value, #totalValue, #collectionValue, #estimatedValue {
+  display: none !important;
+}
+.leaflet-bottom.leaflet-right { right: 22px; bottom: 22px; }
+.leaflet-control-zoom { box-shadow: 0 6px 18px rgba(0,0,0,.35); }
+</style>
+
+</head>
+<body>
+<div id="map"></div>
+<aside class="sidebar">
+  <div class="header">
+    <div class="eyebrow">Father's Day Cellar Map</div>
+    <h1>Dad's Wine Atlas</h1>
+    <div class="subtitle">A live, region-aware tour of the collection — markers are placed near the listed wine regions.</div><div id="liveStatus" class="subtitle" style="margin-top:8px;color:#d8b56d;">Loading live Google Sheet…</div>
+  </div>
+  <div class="content">
+    <div class="stats">
+      <div class="stat"><div class="num" id="statBottles">0</div><div class="label">Bottles shown</div></div>
+      <div class="stat"><div class="num" id="statCountries">0</div><div class="label">Countries</div></div>
+      <div class="stat"><div class="num">2000–2024</div><div class="label">Vintage range</div></div>
+    </div>
+    <label>Search</label><input id="search" placeholder="Producer, vineyard, region, grape…" />
+    <div class="row">
+      <div><label>Country</label><select id="country"><option value="">All countries</option></select></div>
+      <div><label>Region</label><select id="region"><option value="">All regions</option></select></div>
+    </div>
+    <div class="row">
+      <div><label>Grape</label><select id="grape"><option value="">All grapes</option></select></div>
+      <div><label>Minimum rating</label><select id="rating"><option value="">Any</option><option>4.0</option><option>4.2</option><option>4.4</option><option>4.6</option></select></div>
+    </div>
+    <div class="buttons">
+      <button onclick="fitVisible()">Fit visible wines</button>
+      <button onclick="startTour()">▶ Tour the Cellar</button>
+      <button class="secondary" onclick="stopTour()">Stop tour</button>
+      <button class="secondary" onclick="resetFilters()">Reset</button>
+    </div>
+    <div class="note">Marker clicks now only open details. They do not trigger zoom or tour animations, so the map should not jitter or frantically zoom. “Zoom here” is a separate popup button.</div>
+    <div class="list" id="wineList"></div>
+  </div>
+</aside>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+
+const SHEET_CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vT2csaaOfXHDl0GyZ_Air2KCGN1S0cI4xZQBoMF2ddJcPBrYjvdxJIfhnpNn9R-5LSX4NpRBgboNt0c/pub?gid=559111818&single=true&output=csv";
+let wines = [];
+let countries = [];
+let regions = [];
+let grapes = [];
+
+function parseCSV(text) {
+  const rows = [];
+  let row = [], cell = '', inQuotes = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i], next = text[i + 1];
+    if (ch === '"' && inQuotes && next === '"') {
+      cell += '"'; i++;
+    } else if (ch === '"') {
+      inQuotes = !inQuotes;
+    } else if (ch === ',' && !inQuotes) {
+      row.push(cell); cell = '';
+    } else if ((ch === '\n' || ch === '\r') && !inQuotes) {
+      if (cell !== '' || row.length) {
+        row.push(cell); rows.push(row); row = []; cell = '';
+      }
+      if (ch === '\r' && next === '\n') i++;
+    } else {
+      cell += ch;
+    }
+  }
+  if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
+  return rows;
+}
+
+const regionCoords = {
+  "mendoza": [-32.8895, -68.8458],
+  "canberra": [-35.2809, 149.1300],
+  "canberra district": [-35.2809, 149.1300],
+  "brestovitsa": [42.0300, 24.5500],
+  "thracian valley": [42.1500, 25.0000],
+  "brut": [50.9000, -1.4000],
+  "medoc": [45.1500, -0.7500],
+  "haut-medoc": [45.0500, -0.7400],
+  "bordeaux": [44.8378, -0.5792],
+  "pomerol": [44.9319, -0.2008],
+  "st emilion": [44.8948, -0.1556],
+  "saint emilion": [44.8948, -0.1556],
+  "castillon": [44.8520, -0.0450],
+  "rhone valley": [44.2000, 4.7000],
+  "chateauneuf de pape": [44.0560, 4.8320],
+  "chateauneuf-du-pape": [44.0560, 4.8320],
+  "burgundy": [47.0525, 4.3837],
+  "bourgogne": [47.0525, 4.3837],
+  "marsannay": [47.2700, 4.9860],
+  "beaune": [47.0260, 4.8400],
+  "st aubin": [46.9550, 4.7100],
+  "saint aubin": [46.9550, 4.7100],
+  "loire valley": [47.2500, 0.7000],
+  "barolo": [44.6100, 7.9400],
+  "piedmont": [45.0703, 7.6869],
+  "etna bianco": [37.7500, 15.0000],
+  "etna": [37.7500, 15.0000],
+  "southern italy": [40.0000, 16.0000],
+  "sicily": [37.6000, 14.0000],
+  "marlborough": [-41.5134, 173.9612],
+  "marlboroush": [-41.5134, 173.9612],
+  "rioja": [42.4650, -2.4456],
+  "sonoma": [38.2919, -122.4580],
+  "napa": [38.5025, -122.2654],
+  "paso robles": [35.6266, -120.6910],
+  "st rita hills": [34.6714, -120.1140],
+  "santa rita hills": [34.6714, -120.1140],
+  "willamette": [45.2101, -123.1987],
+  "willamette valley": [45.2101, -123.1987],
+  "williamette": [45.2101, -123.1987],
+  "williamette valley": [45.2101, -123.1987],
+  "washington": [46.2062, -119.7689]
+};
+
+const countryCoords = {
+  "argentina": [-38.4161, -63.6167],
+  "australia": [-25.2744, 133.7751],
+  "bulgaria": [42.7339, 25.4858],
+  "england": [52.3555, -1.1743],
+  "france": [46.2276, 2.2137],
+  "italy": [41.8719, 12.5674],
+  "new zealand": [-40.9006, 174.8860],
+  "spain": [40.4637, -3.7492],
+  "usa": [39.8283, -98.5795],
+  "us": [39.8283, -98.5795],
+  "united states": [39.8283, -98.5795],
+  "portugal": [39.3999, -8.2245],
+  "germany": [51.1657, 10.4515],
+  "austria": [47.5162, 14.5501],
+  "chile": [-35.6751, -71.5430],
+  "south africa": [-30.5595, 22.9375]
+};
+
+function cleanKey(s) {
+  return String(s || "").toLowerCase().trim()
+    .replace(/[’']/g, "")
+    .replace(/[‐‑‒–—]/g, "-")
+    .replace(/\s+/g, " ");
+}
+
+function getCoords(country, region, vineyard, index) {
+  const r = cleanKey(region);
+  const v = cleanKey(vineyard);
+  let base = null;
+  if (regionCoords[r]) base = regionCoords[r];
+  else if (regionCoords[v]) base = regionCoords[v];
+  else {
+    for (const key in regionCoords) {
+      if ((r && r.includes(key)) || (v && v.includes(key)) || (key && r.includes(key))) {
+        base = regionCoords[key]; break;
+      }
+    }
+  }
+  if (!base) base = countryCoords[cleanKey(country)] || [20, 0];
+
+  const angle = index * 2.399963229728653;
+  const radius = 0.018 + 0.012 * Math.sqrt(index);
+  return [base[0] + radius * Math.cos(angle), base[1] + radius * Math.sin(angle)];
+}
+
+function normalizeHeader(h) {
+  return cleanKey(h).replace(/[^a-z0-9]/g, "");
+}
+
+function rowsToWines(rows) {
+  let headerIndex = rows.findIndex(r => r.some(c => normalizeHeader(c) === "country") && r.some(c => normalizeHeader(c) === "region"));
+  if (headerIndex < 0) headerIndex = 0;
+  const headers = rows[headerIndex].map(normalizeHeader);
+  const idx = nameOptions => {
+    for (const opt of nameOptions) {
+      const j = headers.indexOf(opt);
+      if (j >= 0) return j;
+    }
+    return -1;
+  };
+
+  const iType = idx(["type", "grape", "varietal"]);
+  const iCountry = idx(["country"]);
+  const iRegion = idx(["region", "appellation"]);
+  const iVineyard = idx(["vineyard", "site"]);
+  const iYear = idx(["year", "vintage"]);
+  const iMaker = idx(["winemaker", "producer", "maker"]);
+  const iEstimate = idx(["vinoestimate", "estimate", "price", "value"]);
+  const iRating = idx(["vinorating", "rating", "score"]);
+  const iLocation = idx(["location", "cellarlocation"]);
+
+  const locationCounts = {};
+  const result = [];
+  for (const r of rows.slice(headerIndex + 1)) {
+    const type = iType >= 0 ? r[iType] : "";
+    const country = iCountry >= 0 ? r[iCountry] : "";
+    const region = iRegion >= 0 ? r[iRegion] : "";
+    const vineyard = iVineyard >= 0 ? r[iVineyard] : "";
+    const maker = iMaker >= 0 ? r[iMaker] : "";
+    if (!type && !country && !region && !maker) continue;
+
+    const key = cleanKey(country) + "|" + cleanKey(region) + "|" + cleanKey(vineyard);
+    const n = locationCounts[key] || 0;
+    locationCounts[key] = n + 1;
+    const coords = getCoords(country, region, vineyard, n);
+
+    result.push({
+      id: result.length + 1,
+      lat: coords[0], lon: coords[1],
+      country: country || "",
+      region: region || "",
+      vineyard: vineyard || "",
+      grape: type || "",
+      wine: maker || vineyard || type || "Wine",
+      maker: maker || "",
+      year: iYear >= 0 ? r[iYear] : "",
+      price: iEstimate >= 0 ? r[iEstimate] : "",
+      rating: iRating >= 0 ? r[iRating] : "",
+      location: iLocation >= 0 ? r[iLocation] : ""
+    });
+  }
+  return result;
+}
+
+async function loadLiveSheet() {
+  const status = document.getElementById('liveStatus');
+  if (status) status.textContent = 'Loading live Google Sheet…';
+  try {
+    const response = await fetch(SHEET_CSV_URL + '&cacheBust=' + Date.now());
+    if (!response.ok) throw new Error('Could not load sheet');
+    const text = await response.text();
+    wines = rowsToWines(parseCSV(text));
+    countries = [...new Set(wines.map(w => w.country).filter(Boolean))].sort();
+    regions = [...new Set(wines.map(w => w.region).filter(Boolean))].sort();
+    grapes = [...new Set(wines.map(w => w.grape).filter(Boolean))].sort();
+    visible = wines.slice();
+    rebuildFilterOptions();
+    render();
+    updateLiveStats();
+    if (status) status.textContent = 'Live from Google Sheet · refresh page after edits';
+  } catch (err) {
+    console.error(err);
+    if (status) status.textContent = 'Could not load Google Sheet. Check published CSV link.';
+  }
+}
+
+
+function fillSelect(selectId, values, label) {
+  const el = document.getElementById(selectId);
+  if (!el) return;
+  el.innerHTML = `<option value="">All ${label}</option>`;
+  values.forEach(v => {
+    const opt = document.createElement('option');
+    opt.value = v; opt.textContent = v;
+    el.appendChild(opt);
+  });
+}
+
+function rebuildFilterOptions() {
+  fillSelect('countryFilter', countries, 'countries');
+  fillSelect('regionFilter', regions, 'regions');
+  fillSelect('grapeFilter', grapes, 'grapes');
+}
+
+let map = L.map('map', { zoomControl: false, scrollWheelZoom: true }).setView([34,-20], 3);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '&copy; OpenStreetMap contributors' }).addTo(map);
+L.control.zoom({ position: 'bottomright' }).addTo(map);
+
+const layer = L.layerGroup().addTo(map);
+let markerById = new Map();
+let visible = wines.slice();
+let tourTimer = null;
+let tourIndex = 0;
+let tourRunning = false;
+
+function updateLiveStats() {
+  const b = document.getElementById('statBottles');
+  const c = document.getElementById('statCountries');
+  const r = document.getElementById('statRegions');
+  if (b) b.textContent = visible.length;
+  if (c) c.textContent = new Set(visible.map(w => w.country).filter(Boolean)).size;
+  if (r) r.textContent = new Set(visible.map(w => w.region).filter(Boolean)).size;
+}
+
+const dotIcon = L.divIcon({ className:'', html:'<div class="dotIcon"></div>', iconSize:[18,18], iconAnchor:[9,9], popupAnchor:[0,-9] });
+function esc(s) { return String(s ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[m])); }
+function numRating(w) { const n = parseFloat(w.rating); return Number.isFinite(n) ? n : null; }
+function optionize(sel, arr) { arr.forEach(v => { let o=document.createElement('option'); o.value=v; o.textContent=v; sel.appendChild(o); }); }
+optionize(document.getElementById('country'), countries);
+optionize(document.getElementById('region'), regions);
+optionize(document.getElementById('grape'), grapes);
+['search','country','region','grape','rating'].forEach(id => document.getElementById(id).addEventListener(id==='search'?'input':'change', render));
+
+function passes(w) {
+  const q = document.getElementById('search').value.trim().toLowerCase();
+  const c = document.getElementById('country').value;
+  const r = document.getElementById('region').value;
+  const g = document.getElementById('grape').value;
+  const minR = parseFloat(document.getElementById('rating').value);
+  if(c && w.country !== c) return false;
+  if(r && w.region !== r) return false;
+  if(g && w.grape !== g) return false;
+  if(Number.isFinite(minR) && (numRating(w) === null || numRating(w) < minR)) return false;
+  if(q) {
+    const hay = [w.title,w.maker,w.vineyard,w.country,w.region,w.grape,w.year,w.location,w.source].join(' ').toLowerCase();
+    if(!hay.includes(q)) return false;
+  }
+  return true;
+}
+function popupHtml(w) {
+  return `<div class="popup-title">${esc(w.title)}</div><div class="popup-meta">
+  🍇 <b>${esc(w.grape)}</b><br>
+  📍 ${esc(w.vineyard ? w.vineyard + ', ' : '')}${esc(w.region)}, ${esc(w.country)}<br>
+  🗓️ Vintage: ${esc(w.year)}<br>
+  ⭐ Rating: ${esc(w.rating)} &nbsp; 💵 Estimate: ${esc(w.price)}<br>
+  🏠 Cellar: ${esc(w.location)}<br>
+  <span style="color:#b9aba3">Placement: ${esc(w.precision)} coordinate with tiny offset for duplicates.</span>
+  </div><button class="popup-btn" onclick="zoomToWine(${w.id})">Zoom here</button>`;
+}
+function render() {
+  stopTour();
+  layer.clearLayers(); markerById = new Map();
+  visible = wines.filter(passes);
+  let value = 0; visible.forEach(w => { if(w.priceNum) value += w.priceNum; });
+  document.getElementById('statBottles').textContent = visible.length;
+visible.forEach(w => {
+    const m = L.marker([w.lat,w.lon], { icon: dotIcon, riseOnHover:true, keyboard:false });
+    m.bindPopup(popupHtml(w), { autoPan:true, closeButton:true, maxWidth:310 });
+    m.on('click', () => { /* Deliberately no zoom/flyTo here. Click only opens popup. */ });
+    m.addTo(layer);
+    markerById.set(w.id, m);
+  });
+  drawList();
+}
+function drawList() {
+  const list = document.getElementById('wineList');
+  list.innerHTML = visible.slice(0,80).map(w => `<div class="item" onclick="openWine(${w.id})"><b>${esc(w.title)}</b><br><span style="color:#b9aba3">${esc(w.region)}, ${esc(w.country)} · ${esc(w.grape)} · ${esc(w.price)}</span></div>`).join('');
+}
+function openWine(id) { const m = markerById.get(id); if(m) { m.openPopup(); } }
+function zoomToWine(id) { const w = wines.find(x => x.id === id); const m = markerById.get(id); if(w) { map.setView([w.lat,w.lon], 11, { animate:true }); setTimeout(() => m && m.openPopup(), 350); } }
+function fitVisible() {
+  if(!visible.length) return;
+  const b = L.latLngBounds(visible.map(w => [w.lat,w.lon]));
+  map.fitBounds(b.pad(.25), { animate:true, maxZoom:9 });
+}
+function resetFilters() { ['search','country','region','grape','rating'].forEach(id => document.getElementById(id).value=''); render(); fitVisible(); }
+function startTour() {
+  stopTour();
+  if(!visible.length) return;
+  tourRunning = true; tourIndex = 0;
+  function step() {
+    if(!tourRunning || !visible.length) return;
+    const w = visible[tourIndex % visible.length];
+    const m = markerById.get(w.id);
+    map.flyTo([w.lat,w.lon], 8, { duration:1.7 });
+    setTimeout(() => { if(tourRunning && m) m.openPopup(); }, 1800);
+    tourIndex++;
+    tourTimer = setTimeout(step, 5200);
+  }
+  step();
+}
+function stopTour() { tourRunning = false; if(tourTimer) clearTimeout(tourTimer); tourTimer = null; }
+loadLiveSheet();
+setTimeout(fitVisible, 250);
+</script>
+</body>
+</html>
